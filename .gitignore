@@ -40,11 +40,8 @@ data/ai_cache.jsonl
 data/ai_models_cache_*.json
 data/*.log
 
-# ---- 密钥（绝不入库） ----
-data/ai_providers.json
-data/ai.json
-data/api_keys.json
-data/security.json
+# ---- 运行期数据（含用户资料与密钥，不入库；请自行备份 data/） ----
+data/
 _ck.txt
 tools/_ck.txt
 

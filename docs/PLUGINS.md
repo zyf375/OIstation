@@ -1,10 +1,13 @@
 # OIstation 插件开发说明
 
-> 版本：ABI 1 · 对应 OIstation v1.19.0
+> 版本：ABI 2 · 对应 OIstation v1.20.0
 
 插件是一个独立的 Windows DLL。宿主（`OIstation.exe`）在启动时扫描 `plugins/` 目录，把已启用的插件加载进来，
-并通过稳定 C ABI 把「当前用户、存储、事件、金币」这些能力交给插件。插件只负责渲染页面和写数据，
+并通过稳定 C ABI 把「当前用户、用户列表、站内通知、存储、事件、金币」这些能力交给插件。插件只负责渲染页面和写数据，
 **不修改主程序、不需要重新编译主程序**，装/卸都是复制目录 + 点击启用。
+
+> 设计取向：插件面向**人与人**的互动（对局、约战、书架互访、留言、推荐），而不是单机小游戏。
+> 宿主为此提供了 `users_json` / `notify` / `kv_get_other` / `coins_add_to`，详见第 4 章。
 
 ---
 
@@ -163,6 +166,13 @@ const char* html_escape(s);
 const char* url_decode(s);
 const char* url_encode(s);
 const char* form_value(body, key);   // 解析 application/x-www-form-urlencoded
+
+// ---------- ABI 2：人与人 ----------
+const char* users_json();                  // [{"id","name","rating"}, ...] 最多 300 个
+const char* user_name_by_id(id);           // 不存在返回 ""
+int         notify(userId, text, link);    // 站内私信（发送者 system），0 = 成功
+const char* kv_get_other(pluginId, key);   // 只读访问其它插件的 KV（跨插件联动）
+long long   coins_add_to(userId, amount, reason); // 给指定用户加减金币，返回新余额
 ```
 
 > `html_escape` / `url_decode` / `url_encode` / `form_value` 返回的指针指向宿主内部缓冲区，
@@ -222,11 +232,42 @@ static void myCallback(const char* event, const char* payload);
 ## 7. 金币联动
 
 ```cpp
-H->coins_add(10, "五子棋获胜");   // 正数加，负数扣，返回新余额
+H->coins_add(10, "五子棋获胜");             // 当前用户
+H->coins_add_to(userId, 10, "对局奖励");    // 任意用户（对局结算必备）
 ```
 
 宿主会立刻修改用户金币并落盘，同时写一行日志到 `data/plugins/plugins.log`。
 建议：奖励值写小（2~10），并在页面上明确告诉用户奖励规则。
+
+---
+
+## 7.5 人人对战：房间模型（推荐写法）
+
+本站的三个内置插件都遵循同一套「房间」约定，照着写就能和它们互通观感：
+
+```
+KV 键名                    内容
+rooms                      房间 id 列表（换行分隔，最多保留 60 个）
+room:<id>                  host|guest|turn|status|board|...
+myroom:<uid>               该用户当前所在的房间
+stats:<uid>                战绩 "胜,负,平"
+```
+
+- `status`：`0` 等待对手 / `1` 对局中 / `2` 已结束
+- `turn`：`1` = 房主（黑），`2` = 客队（白）；落子前必须校验「是不是你，且轮到你了」
+- 创建房间 → 把链接发给朋友，或直接 `notify(对手, "邀请你…", "/plugin/xx?room=…")`
+- 页面用 `setInterval` + `GET /plugin/<id>/state?room=…`（返回 `application/json`）做 2.5 秒轮询，
+  只重绘棋盘，不整页刷新
+- 结束时：给双方 `notify` 结果、`coins_add_to` 发奖、`emit("xx.finished", payload)` 广播
+
+**跨插件联动示例**（五子棋/围棋页面显示对手最近在读的书）：
+
+```cpp
+std::string shelf = H->kv_get_other("bookshelf", ("books:" + oppId).c_str());
+// shelf 形如 "算法导论|CLRS|800|...\n..."
+```
+
+这样「下棋」与「书架」天然连在一起，而不是三个孤立的玩具。
 
 ---
 
@@ -300,8 +341,9 @@ g++ -std=c++11 -shared -O2 -I include plugins-src\hello.cpp -o plugins\hello\plu
 
 | 插件 | 路径 | 说明 |
 | --- | --- | --- |
-| 书架 `bookshelf` | `/plugin/bookshelf` | 藏书 / 进度 / 笔记，可关联题目与云盘；读完 +3 金币；订阅棋类事件 |
-| 五子棋 `gomoku` | `/plugin/gomoku` | 15×15 人机对战，服务端存局；胜利 +10 金币；发布 `gomoku.finished` |
-| 围棋 `go` | `/plugin/go` | 9×9，提子 / 禁自杀 / 打劫 / 停一手 / 数目；胜方 +8 金币；发布 `go.finished` |
+| 书架 `bookshelf` | `/plugin/bookshelf` | 藏书 / 进度 / 笔记；**公开书架**可互访、留言、推荐给好友；读完 +3 金币 |
+| 五子棋 `gomoku` | `/plugin/gomoku` | **15×15 人人对战**：大厅 / 创建房间 / 挑战（站内信）/ 快速匹配 / 轮询同步；胜 +10、负 +2 |
+| 围棋 `go` | `/plugin/go` | **9×9 人人对战**：同上，提子 / 禁自杀 / 打劫 / 停一手 / 数目；胜 +8、负 +3 |
 
+三者互相联动：棋局结束会广播事件 → 书架显示「最近一局」；棋局页面会显示对手最近在读的书（`kv_get_other`）。
 源码都在 `plugins-src/`，可以直接改。

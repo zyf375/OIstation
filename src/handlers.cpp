@@ -27,7 +27,7 @@
 
 
 // ---------- \u7248\u672c\u4fe1\u606f ----------
-#define OISTATION_VERSION "1.19.0"
+#define OISTATION_VERSION "1.20.0"
 
 // ---------- 辅助函数 ----------
 static int getUserDriveTotalMB(User* u);

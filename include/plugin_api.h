@@ -29,7 +29,7 @@
 #  define OI_PLUGIN_CALL
 #endif
 
-#define OI_PLUGIN_ABI 1
+#define OI_PLUGIN_ABI 2
 
 typedef void (OI_PLUGIN_CALL *OIPluginEventFn)(const char* event, const char* payload);
 
@@ -64,6 +64,17 @@ typedef struct OIPluginHost {
     const char* (OI_PLUGIN_CALL *url_encode)(const char* s);
     // 从 "a=1&b=2" 里取参数，不存在返回 ""
     const char* (OI_PLUGIN_CALL *form_value)(const char* body, const char* key);
+
+    // ---------- ABI 2：人机 → 人与人 ----------
+    // 最近活跃的用户列表 JSON：[{"id":"..","name":"..","rating":".."}, ...]
+    const char* (OI_PLUGIN_CALL *users_json)(void);
+    const char* (OI_PLUGIN_CALL *user_name_by_id)(const char* id);
+    // 站内私信（发送者为 system），用于挑战 / 邀请 / 结果通知；返回 0 成功
+    int         (OI_PLUGIN_CALL *notify)(const char* userId, const char* text, const char* link);
+    // 只读访问其它插件的 KV（跨插件联动），不存在返回 ""
+    const char* (OI_PLUGIN_CALL *kv_get_other)(const char* pluginId, const char* key);
+    // 给指定用户加减金币（对局结算用），返回新余额，失败 -1
+    long long   (OI_PLUGIN_CALL *coins_add_to)(const char* userId, long long amount, const char* reason);
 } OIPluginHost;
 
 #endif

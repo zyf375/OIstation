@@ -47,7 +47,7 @@ thread_local std::string tl_pid;
 thread_local bool tl_inRequest = false;
 
 // 宿主返回给插件的临时字符串（分槽避免互相覆盖）
-thread_local std::string tl_r1, tl_r2, tl_r3, tl_r4;
+thread_local std::string tl_r1, tl_r2, tl_r3, tl_r4, tl_r5, tl_r6, tl_r7;
 
 std::string pluginsDir() { return "./plugins/"; }
 std::string dataDir() { return "./data/plugins/"; }
@@ -198,8 +198,80 @@ const char* OI_PLUGIN_CALL host_form_value(const char* body, const char* key) {
     return tl_r4.c_str();
 }
 
-OIPluginHost& makeHost() {
-    // 必须是进程级生命周期：插件会保存这个指针，栈上的结构体会悬空
+// ---------- ABI 2：人与人 ----------
+const char* OI_PLUGIN_CALL host_users_json() {
+    std::string out = "[";
+    std::vector<User>& us = DataStore::instance().users;
+    bool first = true;
+    int n = 0;
+    for (size_t i = 0; i < us.size() && n < 300; i++) {
+        if (!first) out += ",";
+        first = false;
+        out += "{\"id\":\"" + common::jsonEscape(us[i].id) + "\",\"name\":\"" +
+               common::jsonEscape(us[i].username) + "\",\"rating\":\"" +
+               std::to_string(us[i].rating) + "\"}";
+        n++;
+    }
+    out += "]";
+    tl_r5 = out;
+    return tl_r5.c_str();
+}
+
+const char* OI_PLUGIN_CALL host_user_name_by_id(const char* id) {
+    tl_r6.clear();
+    if (!id || !*id) return tl_r6.c_str();
+    User* u = DataStore::instance().findUserById(id);
+    if (u) tl_r6 = u->username;
+    return tl_r6.c_str();
+}
+
+int OI_PLUGIN_CALL host_notify(const char* userId, const char* text, const char* link) {
+    if (!userId || !*userId || !text) return -1;
+    User* u = DataStore::instance().findUserById(userId);
+    if (!u) return -1;
+    Message m;
+    m.id = common::genId();
+    m.fromId = "system";
+    m.toId = u->id;
+    m.content = std::string(text);
+    if (link && *link) m.content += "（打开：" + std::string(link) + "）";
+    m.sendTime = common::getTimeStr();
+    m.read = false;
+    DataStore::instance().messages.push_back(m);
+    DataStore::instance().saveMessages();
+    return 0;
+}
+
+const char* OI_PLUGIN_CALL host_kv_get_other(const char* pluginId, const char* key) {    tl_r7.clear();
+    if (!pluginId || !key) return tl_r7.c_str();
+    std::string pid = pluginId;
+    bool ok = !pid.empty() && pid.size() < 64;
+    for (size_t i = 0; i < pid.size() && ok; i++) {
+        char ch = pid[i];
+        if (!((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
+              (ch >= '0' && ch <= '9') || ch == '-' || ch == '_')) ok = false;
+    }
+    if (!ok) return tl_r7.c_str();
+    std::lock_guard<std::mutex> lk(g_kvMutex);
+    loadKvLocked(pid);
+    auto it = g_kv[pid].find(key);
+    if (it != g_kv[pid].end()) tl_r7 = it->second;
+    return tl_r7.c_str();
+}
+
+long long OI_PLUGIN_CALL host_coins_add_to(const char* userId, long long amount, const char* reason) {
+    if (!userId || !*userId) return -1;
+    User* u = DataStore::instance().findUserById(userId);
+    if (!u) return -1;
+    u->gold += amount;
+    if (u->gold < 0) u->gold = 0;
+    DataStore::instance().saveUsers();
+    appendLog("[" + tl_pid + "] coins " + (amount >= 0 ? "+" : "") + std::to_string(amount) +
+              " -> " + u->username + " (" + (reason ? reason : "") + ")");
+    return u->gold;
+}
+
+OIPluginHost& makeHost() {    // 必须是进程级生命周期：插件会保存这个指针，栈上的结构体会悬空
     static OIPluginHost h;
     static bool inited = false;
     if (inited) return h;
@@ -223,6 +295,11 @@ OIPluginHost& makeHost() {
     h.url_decode = host_url_decode;
     h.url_encode = host_url_encode;
     h.form_value = host_form_value;
+    h.users_json = host_users_json;
+    h.user_name_by_id = host_user_name_by_id;
+    h.notify = host_notify;
+    h.kv_get_other = host_kv_get_other;
+    h.coins_add_to = host_coins_add_to;
     return h;
 }
 

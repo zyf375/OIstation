@@ -1,0 +1,14 @@
+{
+  "id": "bookshelf",
+  "name": "书架",
+  "version": "1.0.0",
+  "author": "OIstation",
+  "description": "记录在读的书、进度与笔记，可关联题目和云盘，并接收其他插件的事件",
+  "icon": "📚",
+  "nav_title": "书架",
+  "nav_path": "/plugin/bookshelf",
+  "nav_group": "me",
+  "abi": "1",
+  "dll": "plugin.dll",
+  "default_enabled": "1"
+}

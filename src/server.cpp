@@ -3227,6 +3227,28 @@ void HttpServer::handleClient(SOCKET clientFd, const std::string& clientIp) {
         closesocket(clientFd);
     };
 
+    // 插件静态资源：/plugin/<id>/static/...
+    if (path.find("/plugin/") == 0) {
+        std::string sp = path;
+        size_t sq = sp.find('?');
+        if (sq != std::string::npos) sp = sp.substr(0, sq);
+        size_t slash = sp.find('/', 8);
+        if (slash != std::string::npos) {
+            std::string pid = sp.substr(8, slash - 8);
+            std::string rest = sp.substr(slash + 1);
+            bool okId = !pid.empty() && pid.size() < 64;
+            for (size_t i = 0; i < pid.size() && okId; i++) {
+                char ch = pid[i];
+                if (!((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
+                      (ch >= '0' && ch <= '9') || ch == '-' || ch == '_')) okId = false;
+            }
+            if (okId && rest.compare(0, 7, "static/") == 0) {
+                serveStatic("./plugins/" + pid + "/static", rest.substr(7));
+                return;
+            }
+        }
+    }
+
     if (path.find("/files/") == 0 || path.find("/static/") == 0) {
         // 剥离 query string（如 /static/app.js?v=1），否则会去找不存在的文件名
         std::string sp = path;

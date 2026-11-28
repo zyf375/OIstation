@@ -160,6 +160,15 @@ Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{
 - 金币与算力点体系、签到
 - 小游戏（五子棋、斗地主、大逃杀等）
 
+### 插件系统
+
+- 插件是独立 DLL，放进 `plugins/<id>/` 即可被发现，管理后台一键启用 / 停用 / 重载，**无需重启、无需重编译主程序**
+- 稳定 C ABI：插件只依赖 `plugin_api.h`，不需要链接主程序
+- 宿主提供：当前用户、管理员判定、私有键值存储、日志、金币增减、**插件间事件总线**
+- 侧栏自动出现「插件」分组；`/plugins` 是面向用户的插件库
+- 内置示例：**书架**（关联题目 / 云盘、读完给金币）、**五子棋**（人机对弈、战绩与金币）、**围棋**（9×9，提子 / 打劫 / 数目）
+- 开发文档：[docs/PLUGINS.md](docs/PLUGINS.md)；一键编译：`tools\build_plugins.ps1`
+
 ---
 
 ## AI 助手配置
@@ -223,6 +232,15 @@ Get-Process OIstation -ErrorAction SilentlyContinue | Stop-Process -Force
 ---
 
 ## 版本日志
+
+### v1.19.0
+- **插件系统**：插件宿主 + 稳定 C ABI（`oi_plugin_abi / init / handle / free / shutdown`）
+- `plugins/<id>/plugin.json` 声明元数据与导航，DLL 热插拔，后台 `/admin/plugins` 启用 / 停用 / 重载
+- 插件隔离：独立 KV 存储（`data/plugins/<id>.json`）、独立日志、崩溃不影响主服务
+- **插件间事件总线**：`gomoku.finished` / `go.finished` / `bookshelf.book_added` 等
+- 金币联动：插件可直接给当前用户加减金币并落盘
+- 内置三个示例插件：书架、五子棋、围棋；`/plugins` 插件库页面，侧栏「插件」分组
+- 文档：`docs/PLUGINS.md`，一键编译 `tools/build_plugins.ps1`
 
 ### v1.18.0
 - **编译安全并入系统安全**：总开关 + 8 类规则开关，支持自定义禁止函数 / 头文件、白名单

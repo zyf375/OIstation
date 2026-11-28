@@ -7,6 +7,7 @@
 #include "../include/security.h"
 #include "../include/ai_providers.h"
 #include "../include/ai_plans.h"
+#include "../include/plugins.h"
 #include <iostream>
 #include <signal.h>
 #include <cstring>
@@ -85,6 +86,10 @@ int main(int argc, char* argv[]) {
     // AI 提供方 / 套餐初始化（缺失时自动生成默认配置）
     aiprov::ensureSeed();
     aiplan::ensureSeed();
+
+    // 插件：扫描 ./plugins 并加载已启用的插件（失败不影响主服务）
+    plugins::init();
+    std::cout << "插件: " << plugins::list().size() << " 个已发现" << std::endl;
 
     // 初始化路由
     Router router;

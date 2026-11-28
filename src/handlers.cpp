@@ -12,6 +12,7 @@
 #include "../include/ai_plans.h"
 #include "../include/ai_tools.h"
 #include "../include/admin_perm.h"
+#include "../include/plugins.h"
 #include "../include/reports.h"
 #include <windows.h>
 #include <sstream>
@@ -26,7 +27,7 @@
 
 
 // ---------- \u7248\u672c\u4fe1\u606f ----------
-#define OISTATION_VERSION "1.18.0"
+#define OISTATION_VERSION "1.19.0"
 
 // ---------- 辅助函数 ----------
 static int getUserDriveTotalMB(User* u);
@@ -294,6 +295,31 @@ std::string Handlers::getNav(User* user) {
     }
     me.push_back(it("关于", "/about", "💡"));
     grp("me", "👤", "我的", me);
+
+    // ===== 插件：统一收在「插件」分组里 =====
+    {
+        std::vector<plugins::NavItem> pnav = plugins::navItems();
+        if (!pnav.empty()) {
+            std::vector<std::string> order;
+            order.push_back("learn"); order.push_back("comm");
+            order.push_back("ai"); order.push_back("me"); order.push_back("tools");
+            std::vector<NM> items;
+            for (size_t g = 0; g < order.size(); g++)
+                for (size_t i = 0; i < pnav.size(); i++) {
+                    if (pnav[i].group != order[g]) continue;
+                    NM n; n.label = pnav[i].title; n.href = pnav[i].path; n.icon = pnav[i].icon;
+                    items.push_back(n);
+                }
+            for (size_t i = 0; i < pnav.size(); i++) {
+                bool known = false;
+                for (size_t g = 0; g < order.size(); g++) if (pnav[i].group == order[g]) known = true;
+                if (known) continue;
+                NM n; n.label = pnav[i].title; n.href = pnav[i].path; n.icon = pnav[i].icon;
+                items.push_back(n);
+            }
+            grp("plug", "🔌", "插件", items);
+        }
+    }
 
     sb += "</nav><div style='flex-shrink:0;display:flex;gap:6px;justify-content:center;padding:6px 8px 14px;'>"
           "<button id=\"themeBtn\" class=\"side-theme\" title=\"切换主题\">&#127795;</button>"
@@ -12662,7 +12688,155 @@ std::string Handlers::handleUserSuggest(const std::string& method, const std::st
     return common::jsonStringify(hits);
 }
 
+// ============================================================
+// 插件：分发 / 插件库 / 后台管理
+// ============================================================
+
+std::string Handlers::handlePlugin(const std::string& method, const std::string& path,
+                                   const std::string& body,
+                                   const std::map<std::string, std::string>& headers,
+                                   std::map<std::string, std::string>& respHeaders,
+                                   std::string& sessionId) {
+    (void)headers;
+    User* user = getCurrentUser(sessionId);
+    if (!user) return "<script>window.location.href='/login'</script>";
+
+    std::string out, title;
+    bool rawJson = false;
+    if (!plugins::dispatch(method, path, body, user, out, rawJson, title)) {
+        return "<script>window.location.href='/plugins'</script>";
+    }
+    if (rawJson) {
+        respHeaders["Content-Type"] = "application/json; charset=utf-8";
+        return out;
+    }
+    return renderTemplate(title.empty() ? "插件" : title, out, user);
+}
+
+// 公开的插件库：列出所有已启用的插件
+std::string Handlers::handlePluginHub(const std::string& method, const std::string& path,
+                                      const std::string& body,
+                                      const std::map<std::string, std::string>& headers,
+                                      std::map<std::string, std::string>& respHeaders,
+                                      std::string& sessionId) {
+    (void)method; (void)path; (void)body; (void)headers; (void)respHeaders;
+    User* user = getCurrentUser(sessionId);
+    std::vector<plugins::PluginInfo> all = plugins::list();
+    std::string c;
+    c += "<div class='card'><h3 style='margin-top:0;'>🔌 插件库</h3>"
+         "<div class='card-meta'>插件是独立的 DLL，可随时启用 / 停用，互不影响。"
+         "开发者可以按 <a href='/docs/plugin' target='_blank'>插件开发说明</a> 自行扩展。</div></div>";
+
+    std::string cards;
+    int shown = 0;
+    for (size_t i = 0; i < all.size(); i++) {
+        if (!all[i].enabled) continue;
+        shown++;
+        std::string url = all[i].navPath.empty() ? ("/plugin/" + all[i].id) : all[i].navPath;
+        cards += "<a class='pcard' href='" + common::htmlEscape(url) + "'>"
+                 "<div class='pcard-ic'>" + common::htmlEscape(all[i].icon.empty() ? "🔌" : all[i].icon) + "</div>"
+                 "<div class='pcard-body'><div class='pcard-title'>" + common::htmlEscape(all[i].name) + "</div>"
+                 "<div class='pcard-desc'>" + common::htmlEscape(all[i].description) + "</div>"
+                 "<div class='pcard-meta'>v" + common::htmlEscape(all[i].version) +
+                 " · " + common::htmlEscape(all[i].author) +
+                 " · <code>" + common::htmlEscape(all[i].id) + "</code></div></div></a>";
+    }
+    if (shown == 0)
+        cards = "<div class='empty-state'>还没有启用任何插件。管理员可在「管理 → 插件管理」里启用。</div>";
+
+    c += "<style>"
+         ".pgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:14px;margin:14px 0}"
+         ".pcard{display:flex;gap:12px;padding:16px;border-radius:14px;background:var(--surface);"
+         "border:1px solid var(--border-soft);box-shadow:var(--shadow);text-decoration:none;color:inherit;"
+         "transition:transform .15s,box-shadow .15s}"
+         ".pcard:hover{transform:translateY(-2px);box-shadow:0 8px 26px rgba(20,40,70,.14)}"
+         ".pcard-ic{font-size:30px;line-height:1}"
+         ".pcard-title{font-weight:700;color:var(--text-strong);font-size:15px}"
+         ".pcard-desc{color:var(--muted);font-size:12.5px;margin:4px 0 6px;line-height:1.6}"
+         ".pcard-meta{color:var(--muted);font-size:12px}"
+         "</style><div class='pgrid'>" + cards + "</div>";
+    return renderTemplate("插件库", c, user);
+}
+
+std::string Handlers::handleAdminPlugins(const std::string& method, const std::string& path,
+                                         const std::string& body,
+                                         const std::map<std::string, std::string>& headers,
+                                         std::map<std::string, std::string>& respHeaders,
+                                         std::string& sessionId) {
+    (void)headers; (void)respHeaders; (void)path;
+    User* user = getCurrentUser(sessionId);
+    if (!isAdmin(user)) return "<script>window.location.href='/'</script>";
+
+    if (method == "POST") {
+        std::string act = parseFormData(body, "action");
+        std::string id = parseFormData(body, "id");
+        std::string msg;
+        if (act == "enable") msg = plugins::setEnabled(id, true) ? "已启用 " + id : "启用失败：" + id;
+        else if (act == "disable") msg = plugins::setEnabled(id, false) ? "已停用 " + id : "停用失败：" + id;
+        else if (act == "reload") msg = plugins::reload(id) ? "已重载 " + id : "重载失败：" + id;
+        else if (act == "reloadall") { plugins::reloadAll(); msg = "已重载全部插件"; }
+        std::string c = "<div class='alert alert-success'>" + common::htmlEscape(msg) + "</div>"
+                        "<a href='/admin/plugins' class='btn'>返回插件管理</a>";
+        return renderTemplate("插件管理", c, user);
+    }
+
+    std::vector<plugins::PluginInfo> all = plugins::list();
+    std::string c = adminNavbar(user);
+    c += "<div class='action-bar' style='display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;'>"
+         "<h3 style='margin:0;'>🔌 插件管理</h3>"
+         "<form method='POST' style='display:inline;'><input type='hidden' name='action' value='reloadall'/>"
+         "<button class='btn btn-sm btn-outline' type='submit'>↻ 重载全部</button></form></div>";
+    c += "<div class='alert alert-info'>把插件目录放到 <code>./plugins/&lt;id&gt;/</code>（含 <code>plugin.json</code> 与 "
+         "<code>plugin.dll</code>），本页即可看到并启用。停用会立即卸载 DLL，无需重启服务。</div>";
+
+    if (all.empty()) {
+        c += "<div class='empty-state'>未发现插件。把插件目录放进 ./plugins/ 后点「重载全部」。</div>";
+        return renderTemplate("插件管理", c, user);
+    }
+
+    c += "<table><thead><tr><th>插件</th><th>版本</th><th>状态</th><th>导航</th><th style='width:260px;'>操作</th></tr></thead><tbody>";
+    for (size_t i = 0; i < all.size(); i++) {
+        const plugins::PluginInfo& p = all[i];
+        std::string badge = p.loaded ? "<span style='color:#27ae60;'>● 运行中</span>"
+                           : (p.enabled ? "<span style='color:#e6a23c;'>● 已启用未加载</span>"
+                                        : "<span style='color:var(--muted);'>○ 已停用</span>");
+        c += "<tr><td><b>" + common::htmlEscape(p.icon) + " " + common::htmlEscape(p.name) + "</b>"
+             "<div style='font-size:12px;color:var(--muted);'><code>" + common::htmlEscape(p.id) + "</code> · "
+             + common::htmlEscape(p.description) + "</div>"
+             + (p.lastError.empty() ? "" : "<div style='font-size:12px;color:#e0553f;'>⚠ " + common::htmlEscape(p.lastError) + "</div>")
+             + "</td>"
+             "<td>v" + common::htmlEscape(p.version) + "</td>"
+             "<td>" + badge + "</td>"
+             "<td style='font-size:12.5px;'>" + (p.navTitle.empty() ? std::string("<span style='color:var(--muted);'>-</span>")
+                     : common::htmlEscape(p.navTitle) + " <span style='color:var(--muted);'>(" + common::htmlEscape(p.navGroup) + ")</span>") + "</td>"
+             "<td style='white-space:nowrap;'>"
+             "<form method='POST' style='display:inline;'><input type='hidden' name='id' value='" + common::htmlEscape(p.id) + "'/>"
+             "<input type='hidden' name='action' value='" + std::string(p.enabled ? "disable" : "enable") + "'/>"
+             "<button class='btn btn-sm' type='submit'>" + std::string(p.enabled ? "停用" : "启用") + "</button></form> "
+             "<form method='POST' style='display:inline;'><input type='hidden' name='id' value='" + common::htmlEscape(p.id) + "'/>"
+             "<input type='hidden' name='action' value='reload'/>"
+             "<button class='btn btn-sm btn-outline' type='submit'>重载</button></form> "
+             "<a class='btn btn-sm btn-outline' href='/plugin/" + common::htmlEscape(p.id) + "' target='_blank'>打开</a>"
+             "</td></tr>";
+    }
+    c += "</tbody></table>";
+    c += "<div class='card' style='margin-top:16px;'><h4 style='margin:0 0 8px;'>开发者速查</h4>"
+         "<div class='card-meta' style='line-height:1.9;'>"
+         "1. 新建 <code>plugins-src/&lt;id&gt;.cpp</code>，<code>#include \"plugin_api.h\"</code>；<br/>"
+         "2. 实现 5 个导出函数：<code>oi_plugin_abi / init / handle / free / shutdown</code>；<br/>"
+         "3. 编译：<code>g++ -std=c++11 -shared -O2 -static-libgcc -static-libstdc++ plugins-src/&lt;id&gt;.cpp -o plugins/&lt;id&gt;/plugin.dll -Iinclude</code>；<br/>"
+         "4. 写 <code>plugins/&lt;id&gt;/plugin.json</code>（id / name / version / nav_title / nav_group 等）；<br/>"
+         "5. 回到本页点「重载全部」。完整文档见 <code>docs/PLUGINS.md</code>。</div></div>";
+    return renderTemplate("插件管理", c, user);
+}
+
 void Handlers::registerRoutes(Router& router) {
+    // 插件库
+    router.get("/plugins", handlePluginHub);
+    router.get("/plugin/*", handlePlugin);
+    router.post("/plugin/*", handlePlugin);
+    router.get("/admin/plugins", handleAdminPlugins);
+    router.post("/admin/plugins", handleAdminPlugins);
     // 试卷模块（选择题 + 填空题）
     registerPaperRoutes(router);
     // 论坛（洛谷式讨论区）—— 需先注册，覆盖旧的 /discuss 与 /post 详情

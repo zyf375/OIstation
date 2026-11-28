@@ -96,7 +96,8 @@ bool pathAllowed(const User* u, const std::string& path) {
         return has(u, "ai");
 
     if (starts(path, "/admin/system") || starts(path, "/admin/languages") ||
-        starts(path, "/admin/drive") || starts(path, "/admin/ban"))
+        starts(path, "/admin/drive") || starts(path, "/admin/ban") ||
+        starts(path, "/admin/plugin"))
         return has(u, "system");
 
     // 未归类的新后台页面：只要有任何管理权限即可进入

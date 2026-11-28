@@ -266,6 +266,23 @@ public:
                                      const std::map<std::string, std::string>& headers,
                                      std::map<std::string, std::string>& respHeaders,
                                      std::string& sessionId);
+
+    // ---------- 插件 ----------
+    static std::string handlePlugin(const std::string& method, const std::string& path,
+                                     const std::string& body,
+                                     const std::map<std::string, std::string>& headers,
+                                     std::map<std::string, std::string>& respHeaders,
+                                     std::string& sessionId);
+    static std::string handlePluginHub(const std::string& method, const std::string& path,
+                                     const std::string& body,
+                                     const std::map<std::string, std::string>& headers,
+                                     std::map<std::string, std::string>& respHeaders,
+                                     std::string& sessionId);
+    static std::string handleAdminPlugins(const std::string& method, const std::string& path,
+                                     const std::string& body,
+                                     const std::map<std::string, std::string>& headers,
+                                     std::map<std::string, std::string>& respHeaders,
+                                     std::string& sessionId);
     
     static std::string handleUserProfile(const std::string& method, const std::string& path,
                                         const std::string& body,

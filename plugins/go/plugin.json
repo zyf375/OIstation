@@ -1,0 +1,14 @@
+{
+  "id": "go",
+  "name": "围棋",
+  "version": "1.0.0",
+  "author": "OIstation",
+  "description": "9×9 围棋：提子、禁自杀、打劫、停一手与数目结算，支持悔棋",
+  "icon": "⚪",
+  "nav_title": "围棋",
+  "nav_path": "/plugin/go",
+  "nav_group": "comm",
+  "abi": "1",
+  "dll": "plugin.dll",
+  "default_enabled": "1"
+}

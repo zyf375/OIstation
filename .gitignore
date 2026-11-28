@@ -48,6 +48,14 @@ data/security.json
 _ck.txt
 tools/_ck.txt
 
+# ---- 插件构建产物 / 运行时（源码在 plugins-src，用 tools/build_plugins.ps1 生成） ----
+plugins/*/plugin.dll
+libstdc++-6.dll
+libgcc_s_seh-1.dll
+libwinpthread-1.dll
+data/plugins.json
+data/plugins/
+
 # ---- 编辑器 / 系统 ----
 .vscode/
 .idea/
